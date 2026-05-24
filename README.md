@@ -1,6 +1,6 @@
 # jdbc-service
 
-Java service for working with a relational database via JDBC. The project uses an embedded [H2](https://www.h2database.com/) database, SQL scripts stored in the `sql/` folder, and a singleton connection manager.
+Java service for working with a relational database via JDBC. The project uses an embedded [H2](https://www.h2database.com/) database, [Flyway](https://flywaydb.org/) for schema and data migrations, SQL scripts in the `sql/` folder for analytical queries, and a singleton connection manager.
 
 ## Requirements
 
@@ -11,28 +11,32 @@ Java service for working with a relational database via JDBC. The project uses a
 
 ```
 jdbc-service/
-├── sql/                          # SQL scripts
-│   ├── init_db.sql               # CREATE TABLE statements
-│   ├── populate_db.sql           # Sample INSERT data
+├── sql/                                    # SELECT scripts for DatabaseQueryService
 │   ├── find_max_projects_client.sql
 │   ├── find_longest_project.sql
 │   ├── find_max_salary_worker.sql
 │   ├── find_youngest_eldest_workers.sql
 │   └── print_project_prices.sql
+├── src/main/resources/db/migration/        # Flyway migrations
+│   ├── V1__init_db.sql                     # CREATE TABLE statements
+│   └── V2__populate_db.sql                 # Sample INSERT data
 ├── src/main/java/database/
-│   ├── Database.java             # Singleton JDBC connection (H2 file DB)
-│   ├── DatabaseInitService.java  # Runs init_db.sql
-│   ├── DatabasePopulateService.java
-│   ├── DatabaseQueryService.java # SELECT queries via PreparedStatement
-│   └── dto/                      # Result records for queries
+│   ├── Database.java                       # Singleton JDBC connection (H2 file DB)
+│   ├── ClientService.java                  # CRUD for clients
+│   ├── DatabaseQueryService.java           # SELECT queries via PreparedStatement
+│   ├── model/Client.java                   # Client entity (id, name)
+│   └── dto/                                # Result records for queries
 ├── build.gradle.kts
 └── gradlew / gradlew.bat
 ```
 
 ## Database
 
-- **URL:** `jdbc:h2:file:./test`
-- **Files:** `test.mv.db` and related H2 files are created in the project root when the app runs.
+- **URL:** `jdbc:h2:file:~/my_db` (H2 file database in the user home directory)
+- **User / password:** `sa` / *(empty)*
+- **Files:** `my_db.mv.db` and related H2 files are created in your home folder (e.g. `C:\Users\<you>\my_db.mv.db` on Windows) after the first migration or app run.
+
+`Database.java` and the Flyway plugin in `build.gradle.kts` use the same URL and credentials.
 
 ### Schema
 
@@ -45,34 +49,50 @@ jdbc-service/
 
 ## Getting started
 
-Run commands from the **project root** (`jdbc-service/`), so paths like `sql/init_db.sql` resolve correctly.
+Run commands from the **project root** (`jdbc-service/`), so paths like `sql/*.sql` resolve correctly when running query services.
 
 ### 1. Build
 
 ```bash
 # Windows
-gradlew.bat compileJava
+.\gradlew.bat compileJava
 
 # Linux / macOS
 ./gradlew compileJava
 ```
 
-### 2. Initialize schema
+### 2. Database setup (Flyway)
+
+Apply all migrations (create tables and load sample data):
 
 ```bash
-gradlew.bat compileJava
-java -cp "build/classes/java/main;%USERPROFILE%\.gradle\caches\modules-2\files-2.1\com.h2database\h2\2.4.240\*\h2-2.4.240.jar" database.DatabaseInitService
+# Windows
+.\gradlew.bat flywayMigrate
+
+# Linux / macOS
+./gradlew flywayMigrate
 ```
 
-On Linux/macOS, use `:` instead of `;` in the classpath and adjust the path to the H2 JAR from your Gradle cache.
+Migrations are read from `src/main/resources/db/migration/`:
 
-Or run `database.DatabaseInitService` as the main class in your IDE.
+| Version | File                 | Description        |
+|---------|----------------------|--------------------|
+| V1      | `V1__init_db.sql`    | Schema (DDL)       |
+| V2      | `V2__populate_db.sql`| Sample data (DML)  |
 
-### 3. Load sample data
+Check migration status:
 
-Run `database.DatabasePopulateService` the same way (main class in the IDE or `java` with the same classpath).
+```bash
+.\gradlew.bat flywayInfo
+```
 
-**Order:** `DatabaseInitService` → `DatabasePopulateService` → query methods.
+Re-run `flywayMigrate` only applies pending migrations; already applied versions are skipped.
+
+### 3. Run query examples
+
+Run `database.DatabaseQueryService` as the main class in your IDE, or from the project root after `compileJava`.
+
+**IDE:** set the working directory to the project root (`jdbc-service`).
 
 ## Query API
 
@@ -97,20 +117,23 @@ queryService.findMaxProjectsClient().forEach(System.out::println);
 
 | Component | JDBC API | Purpose |
 |-----------|----------|---------|
-| `DatabaseInitService`, `DatabasePopulateService` | `Statement` | Execute full DDL/DML scripts from files |
-| `DatabaseQueryService` | `PreparedStatement` | Run parameterized SELECT queries |
+| Flyway migrations | SQL scripts | Schema and seed data |
+| `ClientService` | `PreparedStatement` | CRUD on `client` |
+| `DatabaseQueryService` | `PreparedStatement` | Analytical SELECT queries |
 
 ## Tests
 
 ```bash
-gradlew.bat test
+.\gradlew.bat test
 ```
 
 ## Troubleshooting
 
-- **`The file is locked` (H2):** Another process (IDE, DBeaver, previous run) holds `test.mv.db`. Close other connections or stop the other process.
-- **`Failed to read init script`:** Start the app from the project root, not from a subdirectory.
-- **Tables already exist:** Delete `test.mv.db` (and `test.trace.db` if present) and run init + populate again.
+- **`The file is locked` (H2):** Another process (IDE, DBeaver, previous run) holds `my_db.mv.db`. Close other connections or stop the other process.
+- **`Wrong user name or password`:** Use user `sa` with an empty password (same as in `Database.java` and `build.gradle.kts`).
+- **`Failed to read query`:** Start the app from the project root, not from a subdirectory.
+- **Reset the database:** Stop all connections, delete `my_db.mv.db` (and `my_db.trace.db` if present) from your home directory, then run `.\gradlew.bat flywayMigrate` again.
+- **View data in DBeaver:** Create an **H2** (not H2GIS) embedded connection with path to `my_db` in your home folder, user `sa`, empty password.
 
 ## License
 
